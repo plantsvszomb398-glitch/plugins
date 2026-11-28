@@ -1,0 +1,15 @@
+[plugin]
+id = "com.steamstudio.libraryhub"
+name = "Steam Studio Library Hub"
+version = "0.1.0"
+author = "Steam Studio"
+description = "A Steam Store browser with quick links for free-to-play games."
+
+[frontend]
+entry = "frontend/index.tsx"
+
+[compiler]
+output_path = "auto"
+
+[dev]
+reload_steamui_when = "frontend"
