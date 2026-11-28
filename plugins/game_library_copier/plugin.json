@@ -1,0 +1,7 @@
+{
+  "id": "game_library_copier",
+  "name": "Game Library Copier",
+  "version": "1.0.0",
+  "description": "Copy a local game folder into a Steam library and add it as a non-Steam shortcut.",
+  "entry": "plugin.py"
+}
