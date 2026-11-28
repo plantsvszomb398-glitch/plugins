@@ -1,4 +1,6 @@
 import importlib.util
+import base64
+import mimetypes
 import json
 import os
 import shutil
@@ -68,6 +70,8 @@ class SteamStudio(tk.Tk):
         self.plugins = []
         self._build_ui()
         self._load_plugins()
+        # Reapply saved settings after Steam starts and whenever its UI reloads.
+        self.after(1800, self._auto_apply)
 
     def _build_ui(self):
         style = ttk.Style(self)
@@ -197,8 +201,14 @@ class SteamStudio(tk.Tk):
             f".supernav_container,.steamdesktop_TopBar, ._3Z7VQ1IMk4n7yW4Yw6v1x{{background-color:{c['panel']} !important;}}",
         ]
         if self.background and Path(self.background).exists():
-            uri = Path(self.background).resolve().as_uri()
-            suffix = Path(self.background).suffix.lower()
+            bg_path = Path(self.background)
+            suffix = bg_path.suffix.lower()
+            if suffix not in ('.mp4', '.webm'):
+                mime = mimetypes.guess_type(bg_path.name)[0] or 'application/octet-stream'
+                encoded = base64.b64encode(bg_path.read_bytes()).decode('ascii')
+                uri = f'data:{mime};base64,{encoded}'
+            else:
+                uri = bg_path.resolve().as_uri()
             if suffix in (".mp4", ".webm"):
                 rules.extend([
                     "html,body{background:transparent !important;}",
@@ -207,7 +217,11 @@ class SteamStudio(tk.Tk):
                     "body>*:not(#steam-studio-live-wallpaper):not(#steam-studio-wallpaper-shade){position:relative;z-index:1;}",
                 ])
             else:
-                rules.append(f"html,body{{background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}') !important;background-size:cover !important;background-position:center center !important;background-attachment:fixed !important;background-repeat:no-repeat !important;}}")
+                rules.extend([
+                "html,body{background:transparent !important;}",
+                f"body:before{{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}');background-size:cover;background-position:center center;background-repeat:no-repeat;background-attachment:fixed;}}",
+                ".App, #root, .appdetails, .libraryhome_Container, .library_MainContents, .supernav_content, .DialogContent, .Panel{background-color:transparent !important;}",
+            ])
         return "\n".join(rules)
 
     def _apply_to_target(self, target, css):
@@ -240,7 +254,17 @@ class SteamStudio(tk.Tk):
         finally:
             ws.close()
 
+    def _auto_apply(self):
+        # Keep the theme alive across Steam page navigation and refreshes.
+        try:
+            self._apply_theme(show_messages=False)
+        finally:
+            self.after(5000, self._auto_apply)
+
     def apply_to_steam(self):
+        self._apply_theme(show_messages=True)
+
+    def _apply_theme(self, show_messages=False):
         try:
             req = Request("http://127.0.0.1:8080/json")
             targets = json.loads(urlopen(req, timeout=4).read().decode("utf-8"))
@@ -259,9 +283,13 @@ class SteamStudio(tk.Tk):
             if not applied:
                 raise RuntimeError(errors[0] if errors else "Steam did not accept the appearance changes.")
             self._save_settings()
-            messagebox.showinfo("Steam Studio", f"Applied wallpaper and color theme to {applied} Steam page(s). Open a new page or reload Steam UI if a panel has not refreshed.")
+            if show_messages:
+                messagebox.showinfo("Steam Studio", f"Applied wallpaper and color theme to {applied} Steam page(s). Steam Studio will keep reapplying it after page refreshes.")
+            return True
         except Exception as exc:
-            messagebox.showerror("Could not apply", str(exc))
+            if show_messages:
+                messagebox.showerror("Could not apply", str(exc))
+            return False
 
     def _build_plugins(self):
         f = self.plugins_tab
