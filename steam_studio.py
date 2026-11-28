@@ -345,7 +345,7 @@ class SteamStudio(tk.Tk):
         page_url = target.get("url", "")
         for appid, game_css in self.config_data.get("per_game_css", {}).items():
             if f"/app/{appid}" in page_url:
-                css += "\\n" + game_css
+                css += "\n" + game_css
         ws = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
         try:
             media_js = ""
