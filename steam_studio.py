@@ -202,8 +202,9 @@ class SteamStudio(tk.Tk):
             if suffix in (".mp4", ".webm"):
                 rules.extend([
                     "html,body{background:transparent !important;}",
-                    "#steam-studio-live-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:-1;pointer-events:none;opacity:1;}",
-                    "#steam-studio-wallpaper-shade{position:fixed;inset:0;z-index:-1;pointer-events:none;background:rgba(10,14,20,.35);}",
+                    "#steam-studio-live-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;pointer-events:none;opacity:1;}",
+                    "#steam-studio-wallpaper-shade{position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(10,14,20,.35);}",
+                    "body>*:not(#steam-studio-live-wallpaper):not(#steam-studio-wallpaper-shade){position:relative;z-index:1;}",
                 ])
             else:
                 rules.append(f"html,body{{background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}') !important;background-size:cover !important;background-position:center center !important;background-attachment:fixed !important;background-repeat:no-repeat !important;}}")
