@@ -429,7 +429,7 @@ class SteamStudio(tk.Tk):
         try:
             self._apply_theme(show_messages=False)
         finally:
-            self.after(5000, self._auto_apply)
+            self.after(1000, self._auto_apply)
 
     def apply_to_steam(self):
         self._apply_theme(show_messages=True)
