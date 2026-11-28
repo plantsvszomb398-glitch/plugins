@@ -306,13 +306,13 @@ class SteamStudio(tk.Tk):
                 rules.extend([
                     "html,body{background:transparent !important;}",
                     "#steam-studio-live-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;pointer-events:none;opacity:1;}",
-                    "#steam-studio-wallpaper-shade{position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(10,14,20,{self.effects['wallpaper_dim']/100});}",
+                    f"#steam-studio-wallpaper-shade{{position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(10,14,20,{self.effects['wallpaper_dim']/100});}}",
                     "body>*:not(#steam-studio-live-wallpaper):not(#steam-studio-wallpaper-shade){position:relative;z-index:1;}",
                 ])
             else:
                 rules.extend([
                 "html,body{background:transparent !important;}",
-                f"body:before{{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}');background-size:cover;background-position:center center;background-repeat:no-repeat;background-attachment:fixed;filter:blur({self.effects['wallpaper_blur']}px);transform:scale(1.04);}}",
+                f"body:before{{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(rgba(10,14,20,{self.effects['wallpaper_dim']/100}),rgba(10,14,20,{self.effects['wallpaper_dim']/100})),url('{uri}');background-size:cover;background-position:center center;background-repeat:no-repeat;background-attachment:fixed;filter:blur({self.effects['wallpaper_blur']}px);transform:scale(1.04);}}",
                 ".App, #root, .appdetails, .libraryhome_Container, .library_MainContents, .supernav_content, .DialogContent, .Panel{background-color:transparent !important;}",
                 "body>*{position:relative;z-index:1;}",
             ])
