@@ -324,9 +324,7 @@ class SteamStudio(tk.Tk):
         custom_css = self.config_data.get("custom_css", "")
         if custom_css:
             rules.append(custom_css)
-        for appid, game_css in self.config_data.get("per_game_css", {}).items():
-            rules.append(f"body:has(a[href*='/app/{appid}/']){{}}")
-            rules.append(f".steam-studio-game-{appid} {game_css}")
+        # Per-game CSS is selected against the actual Steam target URL during injection.
         hidden = self.config_data.get("hidden_sections", {})
         hide_selectors = {
             "community": ".community_home, a[href*='/community/']",
@@ -344,6 +342,10 @@ class SteamStudio(tk.Tk):
 
     def _apply_to_target(self, target, css):
         import websocket
+        page_url = target.get("url", "")
+        for appid, game_css in self.config_data.get("per_game_css", {}).items():
+            if f"/app/{appid}" in page_url:
+                css += "\\n" + game_css
         ws = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
         try:
             media_js = ""
