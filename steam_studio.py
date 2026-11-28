@@ -412,8 +412,8 @@ class SteamStudio(tk.Tk):
                 + custom_nav_js + ";" + fullview_js + ";"
                 + "if(!window.__steamStudioObserver){window.__steamStudioObserver=new MutationObserver(()=>{"
                 + "if(!document.getElementById('steam-studio-style')){const st=document.createElement('style');st.id='steam-studio-style';st.textContent=" + json.dumps(css) + ";document.head.appendChild(st);}"
-                + "if(!document.getElementById('steam-studio-full-bg-button')){" + fullview_js[5:-1] + "}"
-                + (custom_nav_js ? "if(!document.getElementById('steam-studio-custom-nav')){" + custom_nav_js[5:-1] + "}" : "")
+                + "if(!document.getElementById('steam-studio-full-bg-button')){" + fullview_js[5:-4] + "}"
+                + (custom_nav_js ? "if(!document.getElementById('steam-studio-custom-nav')){" + custom_nav_js[5:-4] + "}" : "")
                 + "});window.__steamStudioObserver.observe(document.documentElement,{childList:true,subtree:true});}"
                 + "return 'applied';})()"
             )
