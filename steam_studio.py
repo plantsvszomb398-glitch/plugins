@@ -241,12 +241,32 @@ class SteamStudio(tk.Tk):
                     "if(!s){s=document.createElement('div');s.id='steam-studio-wallpaper-shade';document.body.appendChild(s);}"
                     "return 'video wallpaper applied';})()"
                 )
+            fullview_js = (
+                "(()=>{if(document.getElementById('steam-studio-full-bg-button'))return;"
+                "const b=document.createElement('button');b.id='steam-studio-full-bg-button';"
+                "b.textContent='See full background';"
+                "b.setAttribute('aria-label','See full background');"
+                "Object.assign(b.style,{position:'fixed',top:'18px',right:'22px',zIndex:'2147483647',"
+                "padding:'11px 18px',border:'1px solid rgba(255,255,255,.35)',borderRadius:'8px',"
+                "background:'rgba(20,28,38,.92)',color:'#fff',font:'600 14px Segoe UI, sans-serif',"
+                "cursor:'pointer',boxShadow:'0 3px 16px rgba(0,0,0,.4)'});"
+                "let active=false, saved=[];"
+                "const exit=()=>{if(!active)return;for(const [el,vis] of saved){if(el&&el.isConnected)el.style.visibility=vis;}"
+                "saved=[];active=false;b.textContent='See full background';};"
+                "b.addEventListener('click',()=>{if(active){exit();return;}active=true;saved=[];"
+                "for(const el of Array.from(document.body.children)){"
+                "if(el===b||el.id==='steam-studio-live-wallpaper'||el.id==='steam-studio-wallpaper-shade')continue;"
+                "saved.push([el,el.style.visibility]);el.style.visibility='hidden';}"
+                "b.textContent='Background view active — press Esc';});"
+                "window.addEventListener('keydown',e=>{if(active&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();exit();}},true);"
+                "document.body.appendChild(b);})();"
+            )
             expression = (
                 "(()=>{let s=document.getElementById('steam-studio-style');"
                 "if(!s){s=document.createElement('style');s.id='steam-studio-style';document.head.appendChild(s);}"
                 "s.textContent=" + json.dumps(css) + ";"
                 + (media_js + ";" if media_js else "let v=document.getElementById('steam-studio-live-wallpaper');if(v)v.remove();let sh=document.getElementById('steam-studio-wallpaper-shade');if(sh)sh.remove();")
-                + "return 'applied';})()"
+                + fullview_js + ";return 'applied';})()"
             )
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}}))
             response = json.loads(ws.recv())
