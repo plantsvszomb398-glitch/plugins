@@ -31,6 +31,25 @@ COLOR_OPTIONS = [
     ("header", "Headers", "#dce7f2"),
     ("hover", "Hover highlights", "#34475c"),
     ("scrollbar", "Scrollbars", "#53677c"),
+    ("scrollbar_track", "Scrollbar track", "#171a21"),
+    ("success", "Success indicators", "#5ba86b"),
+    ("warning", "Warning indicators", "#e5b454"),
+    ("danger", "Error / danger", "#d95757"),
+    ("tooltip", "Tooltips", "#101820"),
+    ("tooltip_text", "Tooltip text", "#ffffff"),
+    ("modal", "Pop-up windows", "#202733"),
+    ("overlay", "Modal overlays", "#080c12"),
+    ("navigation", "Navigation bar", "#18232f"),
+    ("footer", "Footer areas", "#151b24"),
+    ("progress", "Progress bars", "#66c0f4"),
+    ("badge", "Badges", "#314c63"),
+    ("notification", "Notifications", "#26384b"),
+    ("input", "Input fields", "#1b2633"),
+    ("input_text", "Input text", "#ffffff"),
+    ("focus", "Focus outlines", "#8bd5ff"),
+    ("selected", "Selected items", "#345a78"),
+    ("disabled", "Disabled controls", "#59616b"),
+    ("shadow", "Shadow tint", "#080c12"),
 ]
 
 def load_config():
@@ -66,6 +85,11 @@ class SteamStudio(tk.Tk):
         self.colors.setdefault("accent", self.config_data.get("accent", "#66c0f4"))
         for key, _, default in COLOR_OPTIONS:
             self.colors.setdefault(key, default)
+        self.effects = dict(self.config_data.get("effects", {}))
+        self.effect_defaults = {"ui_scale": 100, "panel_opacity": 92, "wallpaper_dim": 28, "wallpaper_blur": 0, "corner_radius": 10, "compact_mode": 0, "saturation": 100}
+        for key, value in self.effect_defaults.items():
+            self.effects.setdefault(key, value)
+        self.font_family = self.config_data.get("font_family", "Segoe UI")
         self.color_labels = {}
         self.plugins = []
         self._build_ui()
@@ -125,11 +149,61 @@ class SteamStudio(tk.Tk):
             swatch.pack(side="left", padx=6)
             ttk.Button(row, text="Pick", command=lambda k=key: self.choose_color(k)).pack(side="left")
             self.color_labels[key] = swatch
+        effects_box = ttk.LabelFrame(f, text="More customization", padding=10)
+        effects_box.pack(fill="x", pady=(10, 4))
+        self.effect_vars = {}
+        effect_rows = [
+            ("ui_scale", "Steam UI scale", 75, 125, "%"),
+            ("panel_opacity", "Panel opacity", 35, 100, "%"),
+            ("wallpaper_dim", "Wallpaper dim", 0, 80, "%"),
+            ("wallpaper_blur", "Wallpaper blur", 0, 20, "px"),
+            ("corner_radius", "Corner roundness", 0, 24, "px"),
+            ("saturation", "Color saturation", 0, 200, "%"),
+        ]
+        for idx, (key, label, low, high, unit) in enumerate(effect_rows):
+            line = ttk.Frame(effects_box)
+            line.grid(row=idx // 2, column=idx % 2, sticky="ew", padx=8, pady=3)
+            effects_box.grid_columnconfigure(idx % 2, weight=1)
+            ttk.Label(line, text=label, width=19).pack(side="left")
+            var = tk.IntVar(value=int(self.effects.get(key, self.effect_defaults[key])))
+            self.effect_vars[key] = var
+            value_label = ttk.Label(line, text=f"{var.get()}{unit}", width=6)
+            value_label.pack(side="right")
+            scale = ttk.Scale(line, from_=low, to=high, variable=var, command=lambda value, k=key, lab=value_label, u=unit: self._effect_changed(k, value, lab, u))
+            scale.pack(side="left", fill="x", expand=True, padx=6)
+        font_line = ttk.Frame(effects_box)
+        font_line.grid(row=3, column=0, sticky="ew", padx=8, pady=4)
+        ttk.Label(font_line, text="Steam font", width=19).pack(side="left")
+        self.font_var = tk.StringVar(value=self.font_family)
+        font_pick = ttk.Combobox(font_line, textvariable=self.font_var, values=["Segoe UI", "Arial", "Verdana", "Tahoma", "Trebuchet MS", "Roboto", "Inter", "Georgia", "Consolas"], state="readonly", width=18)
+        font_pick.pack(side="left", padx=6)
+        font_pick.bind("<<ComboboxSelected>>", lambda event: self._save_effects())
+        compact = tk.BooleanVar(value=bool(self.effects.get("compact_mode", 0)))
+        self.effect_vars["compact_mode"] = compact
+        ttk.Checkbutton(effects_box, text="Compact layout (tighter spacing)", variable=compact, command=self._save_effects).grid(row=3, column=1, sticky="w", padx=8)
         bottom = ttk.Frame(f)
         bottom.pack(fill="x", pady=(10, 0))
         ttk.Button(bottom, text="Reset colors", command=self.reset_colors).pack(side="left")
         ttk.Button(bottom, text="Apply to Steam", style="Accent.TButton", command=self.apply_to_steam).pack(side="right")
         ttk.Label(f, text="Steam must be started using the Steam Studio debugging launcher (port 8080).", foreground="#777").pack(anchor="w", pady=(8, 0))
+
+    def _effect_changed(self, key, value, label, unit):
+        try:
+            self.effects[key] = int(float(value))
+            label.config(text=f"{self.effects[key]}{unit}")
+            self._save_effects()
+        except Exception:
+            pass
+
+    def _save_effects(self):
+        if hasattr(self, "effect_vars"):
+            for key, var in self.effect_vars.items():
+                self.effects[key] = int(var.get())
+        if hasattr(self, "font_var"):
+            self.font_family = self.font_var.get()
+        self.config_data["effects"] = self.effects
+        self.config_data["font_family"] = self.font_family
+        self._save_settings()
 
     def _contrast(self, color):
         try:
@@ -178,7 +252,7 @@ class SteamStudio(tk.Tk):
         self._save_settings()
 
     def _save_settings(self):
-        self.config_data.update({"background": self.background, "accent": self.colors["accent"], "colors": self.colors})
+        self.config_data.update({"background": self.background, "accent": self.colors["accent"], "colors": self.colors, "effects": self.effects, "font_family": self.font_family})
         save_config(self.config_data)
 
     def _make_css(self):
@@ -197,8 +271,27 @@ class SteamStudio(tk.Tk):
             f".libraryhome_RecentGames .gameListRow,.apphub_Card,.tab_item{{background-color:{c['game_tile']} !important;}}",
             f"h1,h2,h3,.pageheader,.sectionheader{{color:{c['header']} !important;}}",
             f"hr,.DialogBody,.Panel{{border-color:{c['border']} !important;}}",
-            f"::-webkit-scrollbar-thumb{{background:{c['scrollbar']} !important;}}",
-            f".supernav_container,.steamdesktop_TopBar, ._3Z7VQ1IMk4n7yW4Yw6v1x{{background-color:{c['panel']} !important;}}",
+            f"::-webkit-scrollbar-thumb{{background:{c['scrollbar']} !important;border-radius:{self.effects['corner_radius']}px !important;}}",
+            f"::-webkit-scrollbar-track{{background:{c['scrollbar_track']} !important;}}",
+            f".supernav_container,.steamdesktop_TopBar, ._3Z7VQ1IMk4n7yW4Yw6v1x{{background-color:{c['navigation']} !important;}}",
+            f".footer,.Footer,.pagefooter{{background-color:{c['footer']} !important;}}",
+            f".DialogBody,.ModalDialogContent,.DialogContent{{background-color:{c['modal']} !important;border-radius:{self.effects['corner_radius']}px !important;}}",
+            f".DialogOverlay,.modalOverlay{{background-color:{c['overlay']} !important;}}",
+            f".tooltip,.Tooltip,.tool-tip{{background-color:{c['tooltip']} !important;color:{c['tooltip_text']} !important;}}",
+            f".badge,.status_badge,.app_tag{{background-color:{c['badge']} !important;}}",
+            f".notification,.Toast,.toast{{background-color:{c['notification']} !important;}}",
+            f"input,textarea,select,.DialogInput{{background-color:{c['input']} !important;color:{c['input_text']} !important;}}",
+            f":focus-visible{{outline-color:{c['focus']} !important;}}",
+            f".selected,.active,.Focusable:focus{{background-color:{c['selected']} !important;}}",
+            f":disabled,.disabled{{opacity:.55 !important;color:{c['disabled']} !important;}}",
+            f".progressbar,.progress_bar,._2o4W6-S8mZ7x4u6y5v3q1{{background-color:{c['progress']} !important;}}",
+            f"html{{filter:saturate({self.effects['saturation']}%) !important;}}",
+            f"body{{font-family:'{self.font_family}',sans-serif !important;zoom:{self.effects['ui_scale']}% !important;}}",
+            f".Panel,.DialogContent,.gameListRow,.apphub_Card,.tab_item{{border-radius:{self.effects['corner_radius']}px !important;}}",
+            f".Panel,.DialogContent,.gameListRow{{box-shadow:0 5px 18px {c['shadow']}55 !important;}}",
+            f".Panel,.DialogContent,.libraryhomeshowcase_Column{{background-color:color-mix(in srgb,{c['panel']} {self.effects['panel_opacity']}%,transparent) !important;}}",
+            f".gameListRow,.tab_item,.apphub_Card{{transition:background-color .18s ease,transform .18s ease !important;}}",
+            f".gameListRow:hover,.tab_item:hover,.apphub_Card:hover{{transform:translateY(-1px);}}",
         ]
         if self.background and Path(self.background).exists():
             bg_path = Path(self.background)
@@ -213,13 +306,13 @@ class SteamStudio(tk.Tk):
                 rules.extend([
                     "html,body{background:transparent !important;}",
                     "#steam-studio-live-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;pointer-events:none;opacity:1;}",
-                    "#steam-studio-wallpaper-shade{position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(10,14,20,.35);}",
+                    "#steam-studio-wallpaper-shade{position:fixed;inset:0;z-index:0;pointer-events:none;background:rgba(10,14,20,{self.effects['wallpaper_dim']/100});}",
                     "body>*:not(#steam-studio-live-wallpaper):not(#steam-studio-wallpaper-shade){position:relative;z-index:1;}",
                 ])
             else:
                 rules.extend([
                 "html,body{background:transparent !important;}",
-                f"body:before{{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}');background-size:cover;background-position:center center;background-repeat:no-repeat;background-attachment:fixed;}}",
+                f"body:before{{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}');background-size:cover;background-position:center center;background-repeat:no-repeat;background-attachment:fixed;filter:blur({self.effects['wallpaper_blur']}px);transform:scale(1.04);}}",
                 ".App, #root, .appdetails, .libraryhome_Container, .library_MainContents, .supernav_content, .DialogContent, .Panel{background-color:transparent !important;}",
                 "body>*{position:relative;z-index:1;}",
             ])
