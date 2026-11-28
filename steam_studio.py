@@ -321,6 +321,17 @@ class SteamStudio(tk.Tk):
                 "body>*{position:relative;z-index:1;}",
             ])
         # Optional per-game rules activate only on matching Steam app detail URLs.
+        drip = self.config_data.get("drip_effects", {})
+        if drip.get("neon_glow"):
+            rules.append(".Panel,.DialogContent,.gameListRow,.tab_item{box-shadow:0 0 12px " + c["accent"] + "88,0 0 28px " + c["accent"] + "33 !important;}")
+        if drip.get("glass_panels"):
+            rules.append(".Panel,.DialogContent,.libraryhomeshowcase_Column,.gameListRow{background:color-mix(in srgb," + c["panel"] + " 68%,transparent) !important;backdrop-filter:blur(18px) saturate(150%) !important;border:1px solid " + c["border"] + "99 !important;}")
+        if drip.get("rgb_edges"):
+            rules.append("@keyframes steamStudioRGB{0%{border-color:#ff3b8d;box-shadow:0 0 9px #ff3b8d66}33%{border-color:#45eaff;box-shadow:0 0 9px #45eaff66}66%{border-color:#a45bff;box-shadow:0 0 9px #a45bff66}100%{border-color:#ff3b8d;box-shadow:0 0 9px #ff3b8d66}} .Panel,.DialogContent,.gameListRow,.tab_item{border:1px solid !important;animation:steamStudioRGB 6s linear infinite;}")
+        if drip.get("hover_lift"):
+            rules.append(".gameListRow,.tab_item,.apphub_Card,.Panel{transition:transform .18s ease,filter .18s ease,box-shadow .18s ease !important;} .gameListRow:hover,.tab_item:hover,.apphub_Card:hover,.Panel:hover{transform:translateY(-3px) scale(1.008) !important;filter:brightness(1.12) !important;}")
+        if drip.get("gradient_header"):
+            rules.append("@keyframes steamStudioGradient{0%{background-position:0% 50%}100%{background-position:200% 50%}} h1,h2,h3,.pageheader,.sectionheader{background:linear-gradient(90deg," + c["accent"] + ",#b66cff,#ff65b5," + c["accent"] + ") !important;background-size:200% auto !important;background-clip:text !important;-webkit-background-clip:text !important;color:transparent !important;animation:steamStudioGradient 7s linear infinite;}")
         custom_css = self.config_data.get("custom_css", "")
         if custom_css:
             rules.append(custom_css)
@@ -398,7 +409,13 @@ class SteamStudio(tk.Tk):
                 "if(!s){s=document.createElement('style');s.id='steam-studio-style';document.head.appendChild(s);}"
                 "s.textContent=" + json.dumps(css) + ";"
                 + (media_js + ";" if media_js else "let v=document.getElementById('steam-studio-live-wallpaper');if(v)v.remove();let sh=document.getElementById('steam-studio-wallpaper-shade');if(sh)sh.remove();")
-                + custom_nav_js + ";" + fullview_js + ";return 'applied';})()"
+                + custom_nav_js + ";" + fullview_js + ";"
+                + "if(!window.__steamStudioObserver){window.__steamStudioObserver=new MutationObserver(()=>{"
+                + "if(!document.getElementById('steam-studio-style')){const st=document.createElement('style');st.id='steam-studio-style';st.textContent=" + json.dumps(css) + ";document.head.appendChild(st);}"
+                + "if(!document.getElementById('steam-studio-full-bg-button')){" + fullview_js.slice(4,-1) + "}"
+                + (custom_nav_js ? "if(!document.getElementById('steam-studio-custom-nav')){" + custom_nav_js.slice(4,-1) + "}" : "")
+                + "});window.__steamStudioObserver.observe(document.documentElement,{childList:true,subtree:true});}"
+                + "return 'applied';})()"
             )
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}}))
             response = json.loads(ws.recv())
@@ -474,6 +491,20 @@ class SteamStudio(tk.Tk):
         ttk.Checkbutton(options, text="Animated page entrance", variable=self.animation_var, command=self.save_visibility).pack(side="left")
         ttk.Button(options, text="Edit live CSS", command=self.open_css_editor).pack(side="left", padx=8)
         ttk.Button(options, text="Per-game CSS", command=self.open_game_css).pack(side="left")
+        fx = ttk.LabelFrame(f, text="Extra drip effects", padding=8)
+        fx.pack(fill="x", pady=5)
+        self.drip_vars = {}
+        drip_defaults = self.config_data.get("drip_effects", {})
+        for idx, (key, label) in enumerate([
+            ("neon_glow", "Neon glow"),
+            ("glass_panels", "Glass panels"),
+            ("rgb_edges", "Animated RGB edges"),
+            ("hover_lift", "3D hover lift"),
+            ("gradient_header", "Animated gradient headers"),
+        ]):
+            var = tk.BooleanVar(value=bool(drip_defaults.get(key, False)))
+            self.drip_vars[key] = var
+            ttk.Checkbutton(fx, text=label, variable=var, command=self.save_drip_effects).grid(row=idx // 3, column=idx % 3, sticky="w", padx=8, pady=4)
         ttk.Separator(f).pack(fill="x", pady=10)
         nav = ttk.LabelFrame(f, text="Add a custom Steam shortcut button", padding=10)
         nav.pack(fill="x", pady=5)
@@ -510,6 +541,11 @@ class SteamStudio(tk.Tk):
             self.colors[key] = value
             if key in self.color_labels:
                 self.color_labels[key].config(text=value, bg=value, fg=self._contrast(value))
+        self._save_settings()
+        self.apply_to_steam()
+
+    def save_drip_effects(self):
+        self.config_data["drip_effects"] = {key: bool(var.get()) for key, var in self.drip_vars.items()}
         self._save_settings()
         self.apply_to_steam()
 
