@@ -286,6 +286,7 @@ class SteamStudio(tk.Tk):
             f":disabled,.disabled{{opacity:.55 !important;color:{c['disabled']} !important;}}",
             f".progressbar,.progress_bar,._2o4W6-S8mZ7x4u6y5v3q1{{background-color:{c['progress']} !important;}}",
             f"html{{filter:saturate({self.effects['saturation']}%) !important;}}",
+            (".Panel,.gameListRow,.tab_item{padding:4px !important;margin:2px !important;}" if self.effects["compact_mode"] else ""),
             f"body{{font-family:'{self.font_family}',sans-serif !important;zoom:{self.effects['ui_scale']}% !important;}}",
             f".Panel,.DialogContent,.gameListRow,.apphub_Card,.tab_item{{border-radius:{self.effects['corner_radius']}px !important;}}",
             f".Panel,.DialogContent,.gameListRow{{box-shadow:0 5px 18px {c['shadow']}55 !important;}}",
