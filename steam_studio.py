@@ -111,10 +111,13 @@ class SteamStudio(tk.Tk):
         self.appearance_tab = ttk.Frame(self.notebook, padding=18)
         self.plugins_tab = ttk.Frame(self.notebook, padding=18)
         self.setup_tab = ttk.Frame(self.notebook, padding=18)
+        self.god_tab = ttk.Frame(self.notebook, padding=18)
         self.notebook.add(self.appearance_tab, text="Appearance")
+        self.notebook.add(self.god_tab, text="GOD MODE")
         self.notebook.add(self.plugins_tab, text="Plugins")
         self.notebook.add(self.setup_tab, text="Steam Setup")
         self._build_appearance()
+        self._build_god_mode()
         self._build_plugins()
         self._build_setup()
 
@@ -317,6 +320,26 @@ class SteamStudio(tk.Tk):
                 ".App, #root, .appdetails, .libraryhome_Container, .library_MainContents, .supernav_content, .DialogContent, .Panel{background-color:transparent !important;}",
                 "body>*{position:relative;z-index:1;}",
             ])
+        # Optional per-game rules activate only on matching Steam app detail URLs.
+        custom_css = self.config_data.get("custom_css", "")
+        if custom_css:
+            rules.append(custom_css)
+        for appid, game_css in self.config_data.get("per_game_css", {}).items():
+            rules.append(f"body:has(a[href*='/app/{appid}/']){{}}")
+            rules.append(f".steam-studio-game-{appid} {game_css}")
+        hidden = self.config_data.get("hidden_sections", {})
+        hide_selectors = {
+            "community": ".community_home, a[href*='/community/']",
+            "news": ".home_pagecontent, .recentnews",
+            "recommendations": ".recommendation_body, .recommendation_section",
+            "friends": ".friends list, #friendslist",
+            "store_header": ".supernav_container",
+        }
+        for name, selector in hide_selectors.items():
+            if hidden.get(name):
+                rules.append(f"{selector}{{display:none !important;}}")
+        if self.config_data.get("startup_animation", True):
+            rules.append("@keyframes steamStudioEnter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}} body>*{animation:steamStudioEnter .45s ease-out both;}")
         return "\n".join(rules)
 
     def _apply_to_target(self, target, css):
@@ -334,6 +357,19 @@ class SteamStudio(tk.Tk):
                     "let s=document.getElementById('steam-studio-wallpaper-shade');"
                     "if(!s){s=document.createElement('div');s.id='steam-studio-wallpaper-shade';document.body.appendChild(s);}"
                     "return 'video wallpaper applied';})()"
+                )
+            nav_label = self.config_data.get("nav_button_label", "")
+            nav_url = self.config_data.get("nav_button_url", "")
+            custom_nav_js = ""
+            if nav_label and nav_url:
+                custom_nav_js = (
+                    "(()=>{if(document.getElementById('steam-studio-custom-nav'))return;"
+                    "const a=document.createElement('a');a.id='steam-studio-custom-nav';"
+                    "a.textContent=" + json.dumps(nav_label) + ";a.href=" + json.dumps(nav_url) + ";"
+                    "Object.assign(a.style,{position:'fixed',top:'18px',left:'22px',zIndex:'2147483646',"
+                    "padding:'9px 14px',borderRadius:'7px',background:'#26384b',color:'#fff',"
+                    "font:'600 13px Segoe UI,sans-serif',textDecoration:'none'});"
+                    "document.body.appendChild(a);})();"
                 )
             fullview_js = (
                 "(()=>{if(document.getElementById('steam-studio-full-bg-button'))return;"
@@ -360,7 +396,7 @@ class SteamStudio(tk.Tk):
                 "if(!s){s=document.createElement('style');s.id='steam-studio-style';document.head.appendChild(s);}"
                 "s.textContent=" + json.dumps(css) + ";"
                 + (media_js + ";" if media_js else "let v=document.getElementById('steam-studio-live-wallpaper');if(v)v.remove();let sh=document.getElementById('steam-studio-wallpaper-shade');if(sh)sh.remove();")
-                + fullview_js + ";return 'applied';})()"
+                + custom_nav_js + ";" + fullview_js + ";return 'applied';})()"
             )
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}}))
             response = json.loads(ws.recv())
@@ -405,6 +441,189 @@ class SteamStudio(tk.Tk):
             if show_messages:
                 messagebox.showerror("Could not apply", str(exc))
             return False
+
+    def _build_god_mode(self):
+        f = self.god_tab
+        ttk.Label(f, text="STEAM STUDIO — GOD MODE", font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        ttk.Label(f, text="Presets, custom CSS, library tools, page controls and backups.", foreground="#777").pack(anchor="w", pady=(3, 12))
+        preset_box = ttk.LabelFrame(f, text="One-click visual presets", padding=10)
+        preset_box.pack(fill="x", pady=5)
+        preset_bar = ttk.Frame(preset_box)
+        preset_bar.pack(fill="x")
+        for name in ("Cyberpunk", "OLED Black", "Arctic", "Emerald", "Sunset", "Classic Steam"):
+            ttk.Button(preset_bar, text=name, command=lambda n=name: self.apply_preset(n)).pack(side="left", padx=3, pady=3)
+        controls = ttk.LabelFrame(f, text="Steam page visibility", padding=10)
+        controls.pack(fill="x", pady=8)
+        self.hidden_vars = {}
+        hidden = self.config_data.get("hidden_sections", {})
+        for idx, (key, label) in enumerate([
+            ("community", "Hide community links"),
+            ("news", "Hide news panels"),
+            ("recommendations", "Hide recommendations"),
+            ("friends", "Hide friends list"),
+            ("store_header", "Hide top navigation"),
+        ]):
+            var = tk.BooleanVar(value=bool(hidden.get(key, False)))
+            self.hidden_vars[key] = var
+            ttk.Checkbutton(controls, text=label, variable=var, command=self.save_visibility).grid(row=idx // 3, column=idx % 3, sticky="w", padx=8, pady=4)
+        options = ttk.Frame(f)
+        options.pack(fill="x", pady=5)
+        self.animation_var = tk.BooleanVar(value=bool(self.config_data.get("startup_animation", True)))
+        ttk.Checkbutton(options, text="Animated page entrance", variable=self.animation_var, command=self.save_visibility).pack(side="left")
+        ttk.Button(options, text="Edit live CSS", command=self.open_css_editor).pack(side="left", padx=8)
+        ttk.Button(options, text="Per-game CSS", command=self.open_game_css).pack(side="left")
+        ttk.Separator(f).pack(fill="x", pady=10)
+        nav = ttk.LabelFrame(f, text="Add a custom Steam shortcut button", padding=10)
+        nav.pack(fill="x", pady=5)
+        navline = ttk.Frame(nav)
+        navline.pack(fill="x")
+        self.nav_label_var = tk.StringVar(value=self.config_data.get("nav_button_label", "My Shortcut"))
+        self.nav_url_var = tk.StringVar(value=self.config_data.get("nav_button_url", "https://store.steampowered.com"))
+        ttk.Label(navline, text="Button text").pack(side="left")
+        ttk.Entry(navline, textvariable=self.nav_label_var, width=20).pack(side="left", padx=5)
+        ttk.Label(navline, text="URL").pack(side="left")
+        ttk.Entry(navline, textvariable=self.nav_url_var).pack(side="left", fill="x", expand=True, padx=5)
+        ttk.Button(nav, text="Save shortcut button", command=self.save_nav_button).pack(anchor="e", pady=(7, 0))
+        ttk.Separator(f).pack(fill="x", pady=10)
+        files = ttk.LabelFrame(f, text="Theme backup and sharing", padding=10)
+        files.pack(fill="x", pady=5)
+        filebar = ttk.Frame(files)
+        filebar.pack(fill="x")
+        ttk.Button(filebar, text="Export theme", command=self.export_theme).pack(side="left", padx=3)
+        ttk.Button(filebar, text="Import theme", command=self.import_theme).pack(side="left", padx=3)
+        ttk.Button(filebar, text="Back up Steam settings", command=self.backup_steam).pack(side="left", padx=3)
+        ttk.Button(filebar, text="Restore Steam Studio backup", command=self.restore_backup).pack(side="left", padx=3)
+        ttk.Label(f, text="Per-game CSS uses Steam app IDs. Custom CSS is injected into Steam's web views and may need selector adjustments after Steam updates.", foreground="#777", wraplength=850).pack(anchor="w", pady=10)
+
+    def apply_preset(self, name):
+        presets = {
+            "Cyberpunk": {"accent":"#ff2bd6","text":"#f4eaff","muted_text":"#c5a9d7","background_color":"#100b18","panel":"#21112d","card":"#291536","game_tile":"#351545","button":"#4b1760","button_text":"#ffffff","button_hover":"#8c1b91","link":"#ff64dc","border":"#733b83","header":"#ff9bf0","hover":"#492456","navigation":"#1a0e25"},
+            "OLED Black": {"accent":"#65d6ff","text":"#ffffff","muted_text":"#b8b8b8","background_color":"#000000","panel":"#090909","card":"#111111","game_tile":"#151515","button":"#202020","button_text":"#ffffff","button_hover":"#303030","link":"#65d6ff","border":"#333333","header":"#ffffff","hover":"#252525","navigation":"#050505"},
+            "Arctic": {"accent":"#75d7ff","text":"#eaf8ff","muted_text":"#b4d4e4","background_color":"#101d29","panel":"#193247","card":"#20415a","game_tile":"#28516d","button":"#28617d","button_text":"#ffffff","button_hover":"#388bad","link":"#8be1ff","border":"#47718a","header":"#d9f4ff","hover":"#315b72","navigation":"#142b3c"},
+            "Emerald": {"accent":"#55e6a5","text":"#edfff6","muted_text":"#afd9c5","background_color":"#0c1913","panel":"#14291e","card":"#1a3527","game_tile":"#214633","button":"#20583c","button_text":"#ffffff","button_hover":"#2b8055","link":"#70f0b3","border":"#35694e","header":"#c5ffe1","hover":"#28533b","navigation":"#102219"},
+            "Sunset": {"accent":"#ff9b62","text":"#fff4eb","muted_text":"#e3c0ad","background_color":"#21120f","panel":"#38201b","card":"#482922","game_tile":"#5b3024","button":"#8b452d","button_text":"#ffffff","button_hover":"#b85e39","link":"#ffb17e","border":"#81513f","header":"#ffe0c9","hover":"#68402e","navigation":"#2d1914"},
+            "Classic Steam": {"accent":"#66c0f4","text":"#ffffff","muted_text":"#b8c5d3","background_color":"#171a21","panel":"#202733","card":"#252d3a","game_tile":"#26384b","button":"#2a475e","button_text":"#ffffff","button_hover":"#3b7195","link":"#66c0f4","border":"#3b4655","header":"#dce7f2","hover":"#34475c","navigation":"#18232f"},
+        }
+        for key, value in presets[name].items():
+            self.colors[key] = value
+            if key in self.color_labels:
+                self.color_labels[key].config(text=value, bg=value, fg=self._contrast(value))
+        self._save_settings()
+        self.apply_to_steam()
+
+    def save_visibility(self):
+        self.config_data["hidden_sections"] = {key: bool(var.get()) for key, var in self.hidden_vars.items()}
+        self.config_data["startup_animation"] = bool(self.animation_var.get())
+        self._save_settings()
+        self.apply_to_steam()
+
+    def save_nav_button(self):
+        label = self.nav_label_var.get().strip()[:40]
+        url = self.nav_url_var.get().strip()
+        if not label or not (url.startswith("https://") or url.startswith("http://") or url.startswith("steam://")):
+            messagebox.showerror("Invalid shortcut", "Enter button text and a valid https://, http:// or steam:// URL.")
+            return
+        self.config_data["nav_button_label"] = label
+        self.config_data["nav_button_url"] = url
+        self._save_settings()
+        self.apply_to_steam()
+
+    def open_css_editor(self):
+        win = tk.Toplevel(self)
+        win.title("Steam Studio — Live CSS")
+        win.geometry("850x600")
+        editor = tk.Text(win, wrap="none", undo=True, font=("Consolas", 10))
+        editor.pack(fill="both", expand=True, padx=10, pady=10)
+        editor.insert("1.0", self.config_data.get("custom_css", "/* Add custom CSS rules here */"))
+        bar = ttk.Frame(win)
+        bar.pack(fill="x", padx=10, pady=(0, 10))
+        def save():
+            self.config_data["custom_css"] = editor.get("1.0", "end-1c")
+            self._save_settings()
+            self.apply_to_steam()
+        ttk.Button(bar, text="Save and apply CSS", command=save).pack(side="right")
+
+    def open_game_css(self):
+        win = tk.Toplevel(self)
+        win.title("Steam Studio — Per-game CSS")
+        win.geometry("760x500")
+        top = ttk.Frame(win, padding=10)
+        top.pack(fill="x")
+        ttk.Label(top, text="Steam App ID").pack(side="left")
+        appid = tk.StringVar()
+        ttk.Entry(top, textvariable=appid, width=18).pack(side="left", padx=8)
+        editor = tk.Text(win, wrap="none", font=("Consolas", 10))
+        editor.pack(fill="both", expand=True, padx=10, pady=5)
+        editor.insert("1.0", "/* CSS for this game's page */")
+        def save():
+            key = appid.get().strip()
+            if not key.isdigit():
+                messagebox.showerror("Invalid App ID", "Enter a numeric Steam App ID.")
+                return
+            games = self.config_data.setdefault("per_game_css", {})
+            games[key] = editor.get("1.0", "end-1c")
+            self._save_settings()
+            self.apply_to_steam()
+            win.destroy()
+        ttk.Button(win, text="Save per-game CSS", command=save).pack(anchor="e", padx=10, pady=10)
+
+    def export_theme(self):
+        path = filedialog.asksaveasfilename(title="Export Steam Studio theme", defaultextension=".json", filetypes=[("Theme JSON", "*.json")])
+        if not path:
+            return
+        data = dict(self.config_data)
+        data.pop("background", None)
+        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+        messagebox.showinfo("Theme exported", "Theme exported. Wallpaper media is not included; choose the wallpaper file separately on the other PC.")
+
+    def import_theme(self):
+        path = filedialog.askopenfilename(title="Import Steam Studio theme", filetypes=[("Theme JSON", "*.json")])
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("Theme file must contain a JSON object.")
+            self.config_data.update(data)
+            self.colors.update(data.get("colors", {}))
+            self.effects.update(data.get("effects", {}))
+            self.font_family = data.get("font_family", self.font_family)
+            self._save_settings()
+            messagebox.showinfo("Theme imported", "Imported theme settings. Reopen Steam Studio to refresh all editor controls, then apply.")
+        except Exception as exc:
+            messagebox.showerror("Import failed", str(exc))
+
+    def backup_steam(self):
+        if not self.steam_path:
+            messagebox.showerror("Steam not found", "Locate steam.exe first.")
+            return
+        source = self.steam_path / "config"
+        if not source.exists():
+            messagebox.showerror("Steam config not found", "The Steam config folder does not exist.")
+            return
+        destination = filedialog.askdirectory(title="Choose backup destination")
+        if not destination:
+            return
+        target = Path(destination) / "SteamStudio-SteamConfig-Backup"
+        if target.exists():
+            target = Path(destination) / ("SteamStudio-SteamConfig-Backup-" + str(os.getpid()))
+        shutil.copytree(source, target)
+        messagebox.showinfo("Backup complete", "Steam config backup saved to " + str(target))
+
+    def restore_backup(self):
+        source = filedialog.askdirectory(title="Select a Steam config backup folder")
+        if not source:
+            return
+        if not self.steam_path:
+            messagebox.showerror("Steam not found", "Locate steam.exe first.")
+            return
+        if not messagebox.askyesno("Restore Steam config", "This replaces Steam's current config folder. Continue?"):
+            return
+        target = self.steam_path / "config"
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(source, target)
+        messagebox.showinfo("Restore complete", "Steam config restored from backup.")
 
     def _build_plugins(self):
         f = self.plugins_tab
