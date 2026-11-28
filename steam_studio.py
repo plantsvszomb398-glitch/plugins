@@ -2,16 +2,34 @@ import importlib.util
 import json
 import os
 import shutil
-import subprocess
-import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser
 from pathlib import Path
 from urllib.request import urlopen, Request
+from urllib.parse import quote
 
 APP_DIR = Path(__file__).resolve().parent
 PLUGIN_DIRS = [APP_DIR / "plugins", APP_DIR / "installed_plugins"]
 CONFIG_PATH = APP_DIR / "steam_studio.json"
+
+COLOR_OPTIONS = [
+    ("accent", "Main accent", "#66c0f4"),
+    ("text", "Main text", "#ffffff"),
+    ("muted_text", "Secondary text", "#b8c5d3"),
+    ("background_color", "Page background", "#171a21"),
+    ("panel", "Panels / sidebars", "#202733"),
+    ("card", "Game cards", "#252d3a"),
+    ("game_tile", "Game tiles", "#26384b"),
+    ("button", "Buttons", "#2a475e"),
+    ("button_text", "Button text", "#ffffff"),
+    ("button_hover", "Button hover", "#3b7195"),
+    ("slider", "Sliders", "#66c0f4"),
+    ("link", "Links", "#66c0f4"),
+    ("border", "Borders", "#3b4655"),
+    ("header", "Headers", "#dce7f2"),
+    ("hover", "Hover highlights", "#34475c"),
+    ("scrollbar", "Scrollbars", "#53677c"),
+]
 
 def load_config():
     try:
@@ -37,12 +55,16 @@ class SteamStudio(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Steam Studio")
-        self.geometry("900x650")
-        self.minsize(760, 520)
+        self.geometry("1000x760")
+        self.minsize(820, 620)
         self.config_data = load_config()
         self.steam_path = find_steam()
         self.background = self.config_data.get("background", "")
-        self.accent = self.config_data.get("accent", "#66c0f4")
+        self.colors = dict(self.config_data.get("colors", {}))
+        self.colors.setdefault("accent", self.config_data.get("accent", "#66c0f4"))
+        for key, _, default in COLOR_OPTIONS:
+            self.colors.setdefault(key, default)
+        self.color_labels = {}
         self.plugins = []
         self._build_ui()
         self._load_plugins()
@@ -70,18 +92,175 @@ class SteamStudio(tk.Tk):
 
     def _build_appearance(self):
         f = self.appearance_tab
-        ttk.Label(f, text="Steam background", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        self.bg_label = ttk.Label(f, text=self.background or "No background selected")
-        self.bg_label.pack(anchor="w", pady=(8, 12))
-        ttk.Button(f, text="Choose background image", command=self.choose_background).pack(anchor="w")
-        ttk.Separator(f).pack(fill="x", pady=20)
-        ttk.Label(f, text="Accent color", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        self.color_label = ttk.Label(f, text=self.accent)
-        self.color_label.pack(anchor="w", pady=(8, 12))
-        ttk.Button(f, text="Choose accent color", command=self.choose_color).pack(anchor="w")
-        ttk.Separator(f).pack(fill="x", pady=20)
-        ttk.Button(f, text="Apply to Steam", style="Accent.TButton", command=self.apply_to_steam).pack(anchor="w")
-        ttk.Label(f, text="Steam must be running with CEF remote debugging enabled.", foreground="#777").pack(anchor="w", pady=8)
+        ttk.Label(f, text="Live wallpaper", font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        self.bg_label = ttk.Label(f, text=self.background or "No wallpaper selected")
+        self.bg_label.pack(anchor="w", pady=(6, 8))
+        bar = ttk.Frame(f)
+        bar.pack(anchor="w")
+        ttk.Button(bar, text="Choose wallpaper (image / GIF / video)", command=self.choose_background).pack(side="left")
+        ttk.Button(bar, text="Remove wallpaper", command=self.remove_background).pack(side="left", padx=8)
+        ttk.Label(f, text="Supports PNG, JPG, WEBP, BMP, animated GIF, MP4 and WEBM.", foreground="#777").pack(anchor="w", pady=(5, 12))
+        ttk.Separator(f).pack(fill="x", pady=10)
+        ttk.Label(f, text="Customize individual UI colors", font=("Segoe UI", 15, "bold")).pack(anchor="w", pady=(0, 8))
+        outer = ttk.Frame(f)
+        outer.pack(fill="both", expand=True)
+        canvas = tk.Canvas(outer, highlightthickness=0)
+        scroll = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        grid = ttk.Frame(canvas)
+        grid.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=grid, anchor="nw")
+        canvas.configure(yscrollcommand=scroll.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        for index, (key, label, _) in enumerate(COLOR_OPTIONS):
+            row = ttk.Frame(grid, padding=(2, 5))
+            row.grid(row=index // 2, column=index % 2, sticky="ew", padx=(0, 22), pady=2)
+            grid.grid_columnconfigure(index % 2, weight=1)
+            ttk.Label(row, text=label, width=22).pack(side="left")
+            swatch = tk.Label(row, text=self.colors[key], bg=self.colors[key], fg=self._contrast(self.colors[key]), width=11, relief="ridge", padx=5, pady=4)
+            swatch.pack(side="left", padx=6)
+            ttk.Button(row, text="Pick", command=lambda k=key: self.choose_color(k)).pack(side="left")
+            self.color_labels[key] = swatch
+        bottom = ttk.Frame(f)
+        bottom.pack(fill="x", pady=(10, 0))
+        ttk.Button(bottom, text="Reset colors", command=self.reset_colors).pack(side="left")
+        ttk.Button(bottom, text="Apply to Steam", style="Accent.TButton", command=self.apply_to_steam).pack(side="right")
+        ttk.Label(f, text="Steam must be started using the Steam Studio debugging launcher (port 8080).", foreground="#777").pack(anchor="w", pady=(8, 0))
+
+    def _contrast(self, color):
+        try:
+            r, g, b = (int(color[i:i+2], 16) for i in (1, 3, 5))
+            return "#000000" if (r * 299 + g * 587 + b * 114) / 1000 > 145 else "#ffffff"
+        except Exception:
+            return "#ffffff"
+
+    def choose_background(self):
+        path = filedialog.askopenfilename(
+            title="Choose a live wallpaper",
+            filetypes=[("Wallpaper media", "*.png *.jpg *.jpeg *.webp *.bmp *.gif *.mp4 *.webm"),
+                       ("Images and animated GIFs", "*.png *.jpg *.jpeg *.webp *.bmp *.gif"),
+                       ("Videos", "*.mp4 *.webm"), ("All files", "*.*")]
+        )
+        if not path:
+            return
+        assets = APP_DIR / "assets"
+        assets.mkdir(exist_ok=True)
+        source = Path(path)
+        target = assets / source.name
+        if source.resolve() != target.resolve():
+            if target.exists():
+                target = assets / (source.stem + "_" + str(os.getpid()) + source.suffix)
+            shutil.copy2(source, target)
+        self.background = str(target)
+        self.bg_label.config(text=self.background)
+        self._save_settings()
+
+    def remove_background(self):
+        self.background = ""
+        self.bg_label.config(text="No wallpaper selected")
+        self._save_settings()
+
+    def choose_color(self, key):
+        result = colorchooser.askcolor(color=self.colors[key], title="Choose " + dict((k, label) for k, label, _ in COLOR_OPTIONS)[key])
+        if result and result[1]:
+            self.colors[key] = result[1]
+            self.color_labels[key].config(text=result[1], bg=result[1], fg=self._contrast(result[1]))
+            self._save_settings()
+
+    def reset_colors(self):
+        for key, _, default in COLOR_OPTIONS:
+            self.colors[key] = default
+            self.color_labels[key].config(text=default, bg=default, fg=self._contrast(default))
+        self._save_settings()
+
+    def _save_settings(self):
+        self.config_data.update({"background": self.background, "accent": self.colors["accent"], "colors": self.colors})
+        save_config(self.config_data)
+
+    def _make_css(self):
+        c = self.colors
+        rules = [
+            f":root{{--steam-studio-accent:{c['accent']};--steam-studio-text:{c['text']};--steam-studio-panel:{c['panel']};--steam-studio-card:{c['card']};}}",
+            f"html,body{{background-color:{c['background_color']} !important;color:{c['text']} !important;}}",
+            f"body, ._2g5K_hJWc7j5T3p7G4g7, .appdetails_Glassy_2OOz5, .libraryhome_RecentGames, .libraryhomeshowcase_Container, .library_MainContents, .library_LeftListSizableArea{{color:{c['text']} !important;}}",
+            f"button,.btn_green_steamui,.DialogButton,._3SFRzy9L4g2s7u5sV9Q8x{{background-color:{c['button']} !important;border-color:{c['border']} !important;color:{c['button_text']} !important;}}",
+            f"button:hover,.btn_green_steamui:hover,.DialogButton:hover{{background-color:{c['button_hover']} !important;}}",
+            f"a,.tab_item_name,.apphub_CardName{{color:{c['link']} !important;}}",
+            f"input[type=range],input[type=checkbox]{{accent-color:{c['slider']} !important;}}",
+            f"input,textarea,select,.DialogInput{{background-color:{c['panel']} !important;color:{c['text']} !important;border-color:{c['border']} !important;}}",
+            f".gameListRow,.libraryhomeshowcase_Column,.Panel,.gameListRowItem,.appdetails_Glassy_2OOz5,.libraryhome_RecentGames .Panel{{background-color:{c['card']} !important;border-color:{c['border']} !important;}}",
+            f".gameListRow:hover,.libraryhomeshowcase_Column:hover,.Panel:hover{{background-color:{c['hover']} !important;}}",
+            f".libraryhome_RecentGames .gameListRow,.apphub_Card,.tab_item{{background-color:{c['game_tile']} !important;}}",
+            f"h1,h2,h3,.pageheader,.sectionheader{{color:{c['header']} !important;}}",
+            f"hr,.DialogBody,.Panel{{border-color:{c['border']} !important;}}",
+            f"::-webkit-scrollbar-thumb{{background:{c['scrollbar']} !important;}}",
+            f".supernav_container,.steamdesktop_TopBar, ._3Z7VQ1IMk4n7yW4Yw6v1x{{background-color:{c['panel']} !important;}}",
+        ]
+        if self.background and Path(self.background).exists():
+            uri = Path(self.background).resolve().as_uri()
+            suffix = Path(self.background).suffix.lower()
+            if suffix in (".mp4", ".webm"):
+                rules.extend([
+                    "html,body{background:transparent !important;}",
+                    "#steam-studio-live-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:-1;pointer-events:none;opacity:1;}",
+                    "#steam-studio-wallpaper-shade{position:fixed;inset:0;z-index:-1;pointer-events:none;background:rgba(10,14,20,.35);}",
+                ])
+            else:
+                rules.append(f"html,body{{background-image:linear-gradient(rgba(10,14,20,.28),rgba(10,14,20,.28)),url('{uri}') !important;background-size:cover !important;background-position:center center !important;background-attachment:fixed !important;background-repeat:no-repeat !important;}}")
+        return "\n".join(rules)
+
+    def _apply_to_target(self, target, css):
+        import websocket
+        ws = websocket.create_connection(target["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
+        try:
+            media_js = ""
+            if self.background and Path(self.background).exists() and Path(self.background).suffix.lower() in (".mp4", ".webm"):
+                uri = Path(self.background).resolve().as_uri()
+                media_js = (
+                    "(()=>{let v=document.getElementById('steam-studio-live-wallpaper');"
+                    "if(!v){v=document.createElement('video');v.id='steam-studio-live-wallpaper';"
+                    "v.autoplay=true;v.muted=true;v.loop=true;v.playsInline=true;document.body.appendChild(v);}"
+                    "v.src=" + json.dumps(uri) + ";v.play().catch(()=>{});"
+                    "let s=document.getElementById('steam-studio-wallpaper-shade');"
+                    "if(!s){s=document.createElement('div');s.id='steam-studio-wallpaper-shade';document.body.appendChild(s);}"
+                    "return 'video wallpaper applied';})()"
+                )
+            expression = (
+                "(()=>{let s=document.getElementById('steam-studio-style');"
+                "if(!s){s=document.createElement('style');s.id='steam-studio-style';document.head.appendChild(s);}"
+                "s.textContent=" + json.dumps(css) + ";"
+                + (media_js + ";" if media_js else "let v=document.getElementById('steam-studio-live-wallpaper');if(v)v.remove();let sh=document.getElementById('steam-studio-wallpaper-shade');if(sh)sh.remove();")
+                + "return 'applied';})()"
+            )
+            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}}))
+            response = json.loads(ws.recv())
+            if response.get("error"):
+                raise RuntimeError(response["error"].get("message", "Steam rejected the CSS"))
+        finally:
+            ws.close()
+
+    def apply_to_steam(self):
+        try:
+            req = Request("http://127.0.0.1:8080/json")
+            targets = json.loads(urlopen(req, timeout=4).read().decode("utf-8"))
+            pages = [x for x in targets if x.get("type") in ("page", "webview") and x.get("webSocketDebuggerUrl")]
+            if not pages:
+                raise RuntimeError("No Steam page targets found. Start Steam with the Steam Studio debugging launcher.")
+            css = self._make_css()
+            applied = 0
+            errors = []
+            for page in pages:
+                try:
+                    self._apply_to_target(page, css)
+                    applied += 1
+                except Exception as exc:
+                    errors.append(str(exc))
+            if not applied:
+                raise RuntimeError(errors[0] if errors else "Steam did not accept the appearance changes.")
+            self._save_settings()
+            messagebox.showinfo("Steam Studio", f"Applied wallpaper and color theme to {applied} Steam page(s). Open a new page or reload Steam UI if a panel has not refreshed.")
+        except Exception as exc:
+            messagebox.showerror("Could not apply", str(exc))
 
     def _build_plugins(self):
         f = self.plugins_tab
@@ -102,55 +281,8 @@ class SteamStudio(tk.Tk):
         ttk.Button(f, text="Locate steam.exe", command=self.locate_steam).pack(anchor="w")
         ttk.Separator(f).pack(fill="x", pady=18)
         ttk.Label(f, text="Enable CEF remote debugging", font=("Segoe UI", 13, "bold")).pack(anchor="w")
-        ttk.Label(f, text="This creates a launcher shortcut that starts Steam with port 8080 enabled.", wraplength=700).pack(anchor="w", pady=8)
+        ttk.Label(f, text="Creates a launcher shortcut that starts Steam with port 8080 enabled.", wraplength=700).pack(anchor="w", pady=8)
         ttk.Button(f, text="Create Steam Studio launcher", command=self.create_launcher).pack(anchor="w")
-
-    def choose_background(self):
-        path = filedialog.askopenfilename(filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp")])
-        if not path:
-            return
-        assets = APP_DIR / "assets"
-        assets.mkdir(exist_ok=True)
-        source = Path(path)
-        target = assets / source.name
-        if source.resolve() != target.resolve():
-            shutil.copy2(source, target)
-        self.background = str(target)
-        self.bg_label.config(text=self.background)
-        self._save_settings()
-
-    def choose_color(self):
-        result = colorchooser.askcolor(color=self.accent, title="Choose Steam accent")
-        if result and result[1]:
-            self.accent = result[1]
-            self.color_label.config(text=self.accent)
-            self._save_settings()
-
-    def _save_settings(self):
-        self.config_data.update({"background": self.background, "accent": self.accent})
-        save_config(self.config_data)
-
-    def apply_to_steam(self):
-        try:
-            req = Request("http://127.0.0.1:8080/json")
-            targets = json.loads(urlopen(req, timeout=3).read().decode("utf-8"))
-            page = next((x for x in targets if x.get("type") == "page" and x.get("webSocketDebuggerUrl")), None)
-            if not page:
-                raise RuntimeError("No Steam page target found on port 8080.")
-            try:
-                import websocket
-            except ImportError:
-                raise RuntimeError("Install dependencies by running install.bat.")
-            css = f":root{{--steam-studio-accent:{self.accent};}} button, .btn_green_steamui {{border-color:{self.accent} !important;}}"
-            if self.background and Path(self.background).exists():
-                css += f" body {{background-image:linear-gradient(#10182099,#10182099),url('file:///{self.background.replace(chr(92), '/')}') !important;background-size:cover !important;background-attachment:fixed !important;}}"
-            ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
-            expression = "(()=>{let s=document.getElementById('steam-studio-style');if(!s){s=document.createElement('style');s.id='steam-studio-style';document.head.appendChild(s);}s.textContent=" + json.dumps(css) + ";return 'applied';})()"
-            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}}))
-            ws.close()
-            messagebox.showinfo("Steam Studio", "Appearance CSS was sent to the Steam client.")
-        except Exception as exc:
-            messagebox.showerror("Could not apply", str(exc))
 
     def locate_steam(self):
         selected = filedialog.askopenfilename(filetypes=[("Steam executable", "steam.exe")])
@@ -184,9 +316,6 @@ class SteamStudio(tk.Tk):
         self.reload_plugins()
 
     def reload_plugins(self):
-        for child in self.plugins_tab.winfo_children():
-            if isinstance(child, ttk.Notebook):
-                child.destroy()
         self._load_plugins()
 
     def _load_plugins(self):
